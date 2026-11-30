@@ -618,6 +618,31 @@ App Implementada Fases 1–3: backend y UI contable; flujo de un solo rol (revis
 La app contable se implementó en paralelo a las etapas 1–3; el piloto de la
 Etapa 4 es el próximo hito.
 
+### Actualización 2026-11-25 — plataforma base, evaluación dependiente y demo
+
+- **Arquitectura invertida:** `account_invoice_ai_platform` (19.0.2.0.0) es la
+  base y se instala sola (organizaciones, documentos, lotes, runs/lines,
+  anotaciones, predicciones, validaciones, exportaciones, registro de modelos,
+  servicios de extracción, seguridad/vistas base, paquetes de cuentas y la app
+  contable). `account_invoice_ai_evaluation` (19.0.2.0.0) depende de la
+  plataforma y conserva la consola, asistentes, métricas, exportación de
+  datasets y reglas de investigador.
+- Dos apps: **Invoice Platform** y **AI Evaluation**. La app contable tiene
+  **Clientes** (tree/form + Nuevo cliente) y Configuración (paquetes/tipos); se
+  eliminó el bloque Administración del inicio. Validadores: shell mínimo;
+  administradores de estudio: secciones de menú; managers: backend completo.
+- Reglas AI por **compañías activas** del contexto (`company_ids`), no por
+  todas las compañías del usuario.
+- **Demo `demo_ar` platform-only** (evaluación desinstalada) con 2 estudios, 3
+  clientes `ar_ri`, 6 usuarios, 4 lotes y 11 comprobantes; servicios en 8069.
+  La demo anterior se eliminó (backup en `/tmp/opencode/backups/`).
+- Tests combinados **112/112** (`--workers=0`); instalación solo-plataforma
+  verificada. La inversión se validó sobre DBs nuevas; las DBs existentes
+  requieren migración. Tickets/worktrees viejos eliminados; `ticket_template`
+  queda como DB dorada.
+- Próximos hitos: piloto (Etapa 4) y, si se retoma, instalar
+  `account_invoice_ai_evaluation` sobre la plataforma para la consola.
+
 ### Etapa 0 — Preparación y cierre de seguridad **(bloqueante)**
 
 - Revocar y rotar credenciales commiteadas en `facturas-backend-UNC-PSI`.

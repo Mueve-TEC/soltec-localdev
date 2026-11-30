@@ -1,8 +1,14 @@
 # PLAN_DE_CUENTAS.md — Soporte multi-plan de cuentas por tipo de organización
 
-> Estado: plan aprobado para implementación.
-> Fecha: 2026-11-19. Rama base: `19.0`. DB de referencia: `demo_ar`.
-> Módulo nuevo: `account_chart_kit` (en `submodules/odoo-argentina-invoice-ocr/`).
+> Estado: **implementado** (2026-11-25) dentro de `account_invoice_ai_platform`
+> (no existe un módulo `account_chart_kit` separado).
+> Fecha: 2026-11-19. Rama de integración: `19.0-dev`. DB de referencia: `demo_ar`.
+> Código: `submodules/odoo-ocr/account_invoice_ai_platform/` (modelos, wizards,
+> seguridad, vistas y datos semilla de paquetes/tipos).
+> Los paths y el nombre de módulo separado que aparecen más abajo son
+> históricos; la implementación real está integrada en la plataforma.
+> La app contable expone **Clientes** (tree/form + Nuevo cliente) y deja
+> paquetes/tipos en **Configuración**.
 
 ---
 

@@ -1,21 +1,74 @@
 # Handoff — SolTec OCR accountant app
 
-Date: 2026-11-13
+Date: 2026-11-25 (first written 2026-11-13; the sections after the current state are the historical progress log)
 Workspace: `/home/ezeluduena/odoo/beca-2026/soltec-localdev19-ocr`
-Supermodule branch: `19.0-ocr`
-Submodule: `submodules/odoo-argentina-invoice-ocr` (branch `19.0-dev`)
+Supermodule branch: `19.0-dev`
+Submodule: `submodules/odoo-ocr` (branch `19.0-dev`)
 
 ## Read first
 
-- Design/UX spec: `submodules/odoo-argentina-invoice-ocr/docs/accountant-app-v1.md`
+- Design/UX spec: `submodules/odoo-ocr/docs/accountant-app-v1.md`
 - Roadmap/status: `PLAN.md` (supermodule root; updated to v3)
-- Submodule agent notes: `submodules/odoo-argentina-invoice-ocr/AGENTS.md`
-- Module manifest: `submodules/odoo-argentina-invoice-ocr/account_invoice_ai_platform/__manifest__.py`
+- Submodule agent notes: `submodules/odoo-ocr/AGENTS.md`
+- Module manifest: `submodules/odoo-ocr/account_invoice_ai_platform/__manifest__.py`
 
 Do not duplicate those documents; they contain the agreed design, phases,
 decisions and caveats.
 
-## Current state
+## Current state (2026-11-25)
+
+### Architecture
+
+- `account_invoice_ai_platform` (19.0.2.0.0) is the **base** and installs
+  standalone. It owns organizations, documents, batches, extraction
+  runs/lines, annotations, predictions, validations, exports, the model
+  registry, extraction services, base security/views, chart kits, guided
+  client setup and the accountant app.
+- `account_invoice_ai_evaluation` (19.0.2.0.0) **depends on the platform**. It
+  keeps the evaluation console, wizards, metrics, dataset exports and
+  researcher rules, in the separate **AI Evaluation** app. The platform must
+  not depend on it again.
+- Two apps: **Invoice Platform** (accountants) and **AI Evaluation**
+  (managers/researchers).
+- **Clients:** traditional **Clients** menu with Clients tree/form and New
+  Client submenu; Account Packages and Organization Types stay under
+  **Configuration**. The home Administration block was removed.
+- **Shell/roles:** validators get the minimal shell; organization
+  administrators keep the app menu sections (Batches, Clients, Configuration);
+  Platform Managers/system administrators keep the full backend.
+- AI record rules filter by the **active companies** (`company_ids` in the
+  rule context), not all of `user.company_ids`.
+
+### Repo / database
+
+- Main `19.0-dev` at `200f37a`; `submodules/odoo-ocr` 19.0-dev at `a3099b7`;
+  `submodules/odoo-union` at `3567ccc`; all pushed to origin.
+- No ticket worktrees remain. Ticket DBs were cleaned; `ticket_template` is
+  the golden DB. Old stopped `tkt-aws-*` resources are unrelated.
+- **`demo_ar` is platform-only** (evaluation is **uninstalled**): 2
+  organizations, 3 client companies with `ar_ri` charts, 6 demo users,
+  suppliers, products, 4 batches and 11 sample documents; `es_AR` active.
+  Odoo is at http://localhost:8069 (pgAdmin 5050).
+- Demo users (password = login): `platform_manager`, `org_admin_a`,
+  `org_admin_b`, `accountant_a1`, `accountant_a2`, `accountant_b1`.
+- Tests: combined platform+evaluation **112/112** green with `--workers=0`;
+  platform-only install was also verified. The Makefile does not add
+  `--workers=0`; use the raw command for the full suite.
+- The inversion was validated on **fresh databases**. The previous `demo_ar`
+  was deleted (backup: `/tmp/opencode/backups/demo_ar-20261125-173409.dump`
+  plus the matching filestore copy). Existing DBs need migrations.
+- To use the evaluation console in the demo, install
+  `account_invoice_ai_evaluation` on top of the platform.
+- New tickets: `SUBMODULE_BASE_REF=origin/19.0-dev make ticket-new SLUG=<slug>`.
+  The default `origin/19.0` is the generic base and does not include the
+  invoice AI work.
+
+## Historical state
+
+The rest of this file is the historical progress log (2026-11-13 and later).
+Use the current state above for the repository, database and architecture.
+
+## Historical state — 2026-11-13
 
 Implemented and tested (not committed):
 
@@ -246,3 +299,22 @@ make test DB=demo_ar MODULE=account_invoice_ai_evaluation # combined run reporte
 - UI verified on `demo_ar` as `org_admin_a` with the `cids` cookie: Demo Norte
   only shows Norte batches, Demo Servicios only Servicios, and Demo Sur never
   appears; with both active, both sets appear.
+
+## Progress — dependency inversion, clients menu and new demo (2026-11-25)
+
+- Inverted the module dependency: `account_invoice_ai_platform` is now the
+  base (shared models, extraction services, security, base views and the
+  accountant app) and `account_invoice_ai_evaluation` depends on it (console,
+  wizards, metrics, dataset exports, researcher rules). Both 19.0.2.0.0.
+- Added the traditional **Clients** menu (Clients tree/form + New Client),
+  removed the home Administration block, and gave organization administrators
+  a shell that keeps the app menu sections. Packages/types remain in
+  Configuration.
+- AI record rules now filter by active companies (the earlier multi-company
+  fix) and the clients scope uses the dedicated `ai_platform_clients` context.
+- Replaced `demo_ar` with a **platform-only** demo (evaluation uninstalled) and
+  seeded 2 organizations, 3 client companies with `ar_ri`, 6 users, suppliers,
+  products, 4 batches and 11 sample invoices. Services left running on 8069.
+- Combined tests 112/112 green (`--workers=0`); platform-only install verified.
+  Worktrees and ticket DBs (`chart-kits`, `clients-menu`, `dep-inversion`) were
+  removed; only the main checkout and `demo_ar`/`ticket_template` remain.

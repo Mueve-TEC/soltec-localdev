@@ -71,17 +71,68 @@ Branch model & source of truth:
 
 ### Tracked submodules
 
-| Submodule                          | Upstream                                                  | Branch | Purpose                                                                                                                              |
-| ---------------------------------- | --------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `submodules/odoo-argentina`        | `git@github.com:Mueve-TEC/odoo-argentina.git`             | 19.0   | Argentine localization: AR tax, ARCA/AFIP web services (`l10n_ar_fiscal_ws*`), payment bundle, `eh_*` mueve-modules, POS FE, reports |
-| `submodules/odoo-argentina-envios` | `git@github.com:Mueve-TEC/odoo-argentina-envios.git`      | 19.0   | Delivery / Correo Argentino shipping modules                                                                                         |
-| `submodules/odoo-ocr`              | `git@github.com:Mueve-TEC/odoo-argentina-invoice-ocr.git` | 19.0   | `l10n_ar_factura_qr` (electronic-invoice QR)                                                                                         |
-| `submodules/odoo-union`            | `git@github.com:Mueve-TEC/odoo-union.git`                 | 19.0   | Union / "sindicato" modules (affiliation, contributions, benefits, school positions)                                                 |
-| `submodules/payment-sipago`        | `git@github.com:Mueve-TEC/payment_sipago.git`             | 19.0   | Sipago card-payment provider (web checkout), migrated to Odoo 19                                                                     |
+| Submodule                          | Upstream                                                  | Branch   | Purpose                                                                                                                              |
+| ---------------------------------- | --------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `submodules/odoo-argentina`        | `git@github.com:Mueve-TEC/odoo-argentina.git`             | 19.0     | Argentine localization: AR tax, ARCA/AFIP web services (`l10n_ar_fiscal_ws*`), payment bundle, `eh_*` mueve-modules, POS FE, reports |
+| `submodules/odoo-argentina-envios` | `git@github.com:Mueve-TEC/odoo-argentina-envios.git`      | 19.0     | Delivery / Correo Argentino shipping modules                                                                                         |
+| `submodules/odoo-ocr`              | `git@github.com:Mueve-TEC/odoo-argentina-invoice-ocr.git` | 19.0-dev | `l10n_ar_factura_qr` + the invoice AI platform/evaluation modules                                                                    |
+| `submodules/odoo-union`            | `git@github.com:Mueve-TEC/odoo-union.git`                 | 19.0     | Union / "sindicato" modules (affiliation, contributions, benefits, school positions)                                                 |
+| `submodules/payment-sipago`        | `git@github.com:Mueve-TEC/payment_sipago.git`             | 19.0     | Sipago card-payment provider (web checkout), migrated to Odoo 19                                                                     |
 
 Removed from this branch (were vendored before): `odooapps`, OCA
 `bank-statement-import`, OCA `account-reconcile`. Recoverable from git history
 if ever needed again.
+
+## Project state (2026-11-25)
+
+### Architecture — invoice AI platform
+
+- **`account_invoice_ai_platform` (19.0.2.0.0) is the base** and installs
+  standalone. It owns organizations, documents, batches, extraction
+  runs/lines, annotations, predictions, validations, exports, the model
+  registry, extraction services, base groups/ACLs/rules/views, chart kits,
+  guided client setup and the accountant app.
+- **`account_invoice_ai_evaluation` (19.0.2.0.0) depends on the platform.** It
+  keeps the evaluation console, wizards, metrics, dataset exports and the
+  researcher rules. The platform must **not** depend on it again.
+- Two separate apps: **Invoice Platform** (accountants) and **AI Evaluation**
+  (managers/researchers). The platform app has its own root menu and does not
+  re-parent the evaluation menu.
+- **Clients:** the platform has a traditional **Clients** app menu with a
+  Clients tree/form and New Client submenu; Account Packages and Organization
+  Types stay under **Configuration**. The old home Administration block was
+  removed.
+- **Shell/roles:** validators get the minimal shell; organization
+  administrators get a shell that keeps the app menu sections (Batches,
+  Clients, Configuration); Platform Managers/system administrators keep the
+  full backend.
+- AI record rules filter by the **active companies** (`company_ids` in the
+  rule context), not by all of `user.company_ids`.
+
+### Current checkout / demo
+
+- Main branch `19.0-dev` at `200f37a`; `submodules/odoo-ocr` at `19.0-dev`
+  `a3099b7`; `submodules/odoo-union` at `3567ccc`; all pushed to origin.
+- No ticket worktrees remain. Ticket DBs were cleaned; `ticket_template` is
+  the golden DB. Old stopped `tkt-aws-*` resources are unrelated.
+- **`demo_ar` is platform-only** (evaluation is **uninstalled**): 2
+  organizations, 3 client companies with `ar_ri` charts, 6 demo users,
+  suppliers, products, 4 batches and 11 sample documents; `es_AR` active.
+  Odoo is at http://localhost:8069 (pgAdmin 5050).
+- Demo users (password = login): `platform_manager`, `org_admin_a`,
+  `org_admin_b`, `accountant_a1`, `accountant_a2`, `accountant_b1`.
+- Tests: combined platform+evaluation **112/112** green with `--workers=0`;
+  platform-only install was also verified. The Makefile does not add
+  `--workers=0`; use the raw command for the full suite.
+- The inversion was validated on **fresh databases**. The previous `demo_ar`
+  was deleted (backup: `/tmp/opencode/backups/demo_ar-20261125-173409.dump`
+  plus the matching filestore copy). Existing DBs need migrations.
+- To use the evaluation console, install `account_invoice_ai_evaluation` on
+  top of the platform (it will activate the AI Evaluation app).
+- **Tickets in this project:** create them from the integration branch, e.g.
+  `SUBMODULE_BASE_REF=origin/19.0-dev make ticket-new SLUG=<slug>`. The
+  default `origin/19.0` is the generic submodule-less/base branch and does not
+  contain the invoice AI work.
 
 ## Skills
 
@@ -275,11 +326,12 @@ Notes:
 
 `~/odoo/beca-2026/soltec-localdev19-ocr` is a second checkout of this
 supermodule on the same `19.0-dev` branch. It keeps its own `.env`
-(`WEB_PORT=8069`, `PGADMIN_PORT=5050`), Docker project/volumes and `demo_ar`
-database; the supermodule history and submodule revisions are shared. Update it
-with `git fetch local-main && git merge local-main/19.0-dev` and re-run
-`make sync`. Submodule working trees may differ (matching WIP vs accountant
-app) while the branch records the integrated revision.
+(`WEB_PORT=8069`, `PGADMIN_PORT=5050`), Docker project/volumes and the new
+platform-only `demo_ar` database; the supermodule history and submodule
+revisions are shared. Update it with `git fetch local-main && git merge
+local-main/19.0-dev` and re-run `make sync`. The submodule/worktree state is
+the integrated invoice AI revision (`submodules/odoo-ocr` 19.0-dev); see
+[Project state](#project-state-2026-11-25).
 
 ## Editing modules (the daily workflow)
 
