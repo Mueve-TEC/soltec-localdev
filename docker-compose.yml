@@ -6,9 +6,12 @@ services:
     depends_on:
       - db
     ports:
-      - "8069:8069"
+      - "${WEB_PORT:-8069}:8069"
     command:
       - "--addons-path=/mnt/custom-addons,/mnt/extra-addons,/usr/lib/python3/dist-packages/odoo/addons"
+      # Odoo 19 serves websockets from the evented service (8072) when workers>0;
+      # in local dev a single threaded worker accepts the upgrade on 8069.
+      - "--workers=0"
     volumes:
       - ./custom-addons:/mnt/custom-addons
       - odoo-web-data:/var/lib/odoo
@@ -38,7 +41,7 @@ services:
     depends_on:
       - db
     ports:
-      - "5050:80"
+      - "${PGADMIN_PORT:-5050}:80"
     networks:
       - odoo-network
     volumes:

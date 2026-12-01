@@ -35,6 +35,10 @@ docker compose up -d
 
 Luego en un navegador ingresamos a [localhost:8069](http://localhost:8069).
 
+> Si corrés otro checkout en paralelo, definí `WEB_PORT` y `PGADMIN_PORT` en un
+> archivo `.env` (por ejemplo `WEB_PORT=8070` y `PGADMIN_PORT=5051`) para no
+> chocar con este entorno. Los valores por defecto son 8069 y 5050.
+
 ## Agregar módulos
 
 Para agregar módulos de _Odoo_ a la imagen basta con copiarlos en el directorio [**`custom-addons/`**](/custom-addons/) y luego levantar nuevamente el container.
@@ -175,3 +179,16 @@ sudo usermod -aG docker $USER
 ```bash
 newgrp docker
 ```
+
+## Seguridad
+
+Antes de publicar o compartir un entorno, ejecutar el barrido de secretos:
+
+```bash
+make secret-scan                          # escanea el checkout actual
+make secret-scan SECRET_SCAN_PATHS=". ../otro-repo"   # varias rutas
+```
+
+Usa `gitleaks` o `trufflehog`; si no están instalados, cae al contenedor Docker
+de gitleaks. Los hallazgos se muestran redactados y el comando termina con error
+si encuentra credenciales. La configuración está en `.gitleaks.toml`.

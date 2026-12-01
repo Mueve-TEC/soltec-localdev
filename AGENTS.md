@@ -2,9 +2,8 @@
 
 > Reference for AI agents (and humans) working in this repository.
 > Living document — update it when the environment changes.
-> All paths/commands below were verified against the working tree at
-> `/home/ezeluduena/proyectos/odoo-unc/facturacion/soltec-localdev19-factura`
-> on branch `19.0`.
+> All paths/commands below were verified against the working tree on branch
+> `19.0` (the generic base branch).
 
 > **When passing this file to an agent**, instruct it to:
 >
@@ -32,8 +31,8 @@ to develop and test the SolTec / SOL3 Argentine localization modules
 What it is / is not:
 
 - It does **not** contain the Odoo server source — it rides on the SOL3 base
-  image `muevetec/soltec-odoo:19.0.6-dev` (`FROM` in `Dockerfile`; Odoo Server
-  19.0-20260817).
+  image `muevetec/soltec-odoo:19.0.10-dev` (`FROM` in `Dockerfile`; Odoo Server
+  19.0-20260908).
 - The base image **bakes in ~123 modules** at `/mnt/extra-addons` (the
   read-only production baseline). The editable layer is **`custom-addons/`**
   (host `./custom-addons`, bind-mounted at `/mnt/custom-addons`), which is
@@ -59,8 +58,14 @@ Branch model & source of truth:
   committed and pushed inside each submodule; this supermodule only bumps the
   gitlink pointer to record which revision is in use.
 - **`19.0` is the generic base branch** — a reusable local-development
-  environment template with no project-specific modules.
-- **Project/development branches** (e.g. `19.0-<project>`) are *utility*
+  environment template with no project-specific modules. Only reusable
+  infrastructure (Dockerfile, compose files, Makefile, scripts, lint/security
+  tooling, docs) lands here: anything needed by _every_ Odoo development task.
+- **Every task gets its own branch** (`19.0-<task>`) off `19.0`; never commit
+  task-specific development (modules, submodule pins, plans, domain docs)
+  directly on `19.0`. Merge the branch back only if it produced reusable
+  tooling; otherwise leave the durable result in the submodule repos.
+- **Project/development branches** (e.g. `19.0-<project>`) are _utility_
   branches used to track a development effort until it is finished. They are
   not necessarily merged back into the base, and they are **not** the source of
   truth for module code. When the effort ends, the persistent result already
@@ -74,20 +79,28 @@ tool, and they are additive (load more than one if a task crosses domains).
 
 ### Which skill to load when
 
-| If the task is…                                              | Load                   |
-| ------------------------------------------------------------ | ---------------------- |
-| Write / review Python models, XML views, wizards, manifests  | `odoo-development`     |
-| Migrate module code between Odoo versions (16/17/18 → 19)    | `odoo-upgrade`         |
-| Write or run `tests/` (TransactionCase, HttpCase, tours)     | `odoo-automated-tests` |
-| Review a module, a Python file, or an XML view               | `odoo-code-review`     |
-| Audit access rules, sudo, SQL injection, controllers         | `odoo-security`        |
-| OCA conventions, scaffold a new OCA-style module             | `odoo-oca-developer`   |
-| Generate test skeletons, mock data, coverage analysis        | `odoo-test`            |
-| Discover / install an agent skill you don't have             | `find-skills`          |
+| If the task is…                                                 | Load                                            |
+| --------------------------------------------------------------- | ----------------------------------------------- |
+| Write / review Python models, XML views, wizards, manifests     | `odoo-development`, `odoo-guidelines`           |
+| Migrate module code between Odoo versions (16/17/18 → 19)       | `odoo-upgrade`                                  |
+| Write or run `tests/` (TransactionCase, HttpCase, tours)        | `odoo-automated-tests`                          |
+| Review a module, a Python file, an XML view or a diff           | `odoo-review`, `odoo-guidelines`                |
+| Audit access rules, sudo, SQL injection, controllers            | `odoo-security`                                 |
+| House rules for `static/src/` JS, Owl templates and SCSS        | `odoo-web-guidelines`                           |
+| Commit message format / branch choice / PR hygiene (Odoo repos) | `odoo-git`                                      |
+| OCA conventions, scaffold a new OCA-style module                | install `odoo-oca-developer` with `find-skills` |
+| Discover / install an agent skill you don't have                | `find-skills`                                   |
+
+The **official Odoo skills** from [`odoo/odoo` → `skills/`](https://github.com/odoo/odoo/tree/master/skills)
+are installed globally in `~/.agents/skills/` and are interdependent:
+`odoo-guidelines` (addon house rules), `odoo-web-guidelines` (JS/Owl/SCSS),
+`odoo-review` (dispatches each changed file to the matching material),
+`odoo-security` (official security audit) and `odoo-git` (commit/branch/PR
+conventions). Prefer them over third-party equivalents when they disagree.
 
 Other skills available in the environment (general purpose): `customize-opencode`
-(editing opencode's own config), `caveman` (compressed output), `grill-me` /
-`grill-with-docs` (design interviews). Use `find-skills` to install more.
+(editing opencode's own config), `grill-me` / `grill-with-docs` (design
+interviews). Use `find-skills` to discover or install more.
 
 ```python
 # Pseudocode the agent should follow at task start
@@ -99,12 +112,13 @@ if task involves <one of the rows above>:
 
 ```
 soltec-localdev-odoo19/
-├── Dockerfile              # FROM muevetec/soltec-odoo:19.0.6-dev (SOL3, Odoo 19)
+├── Dockerfile              # FROM muevetec/soltec-odoo:19.0.10-dev (SOL3, Odoo 19)
 ├── docker-compose.yml      # web (Odoo) + db (postgres:14) + pgadmin
 ├── Makefile                # wrappers: build/up/down/install/upgrade/test/lint…
-├── scripts/test-runner.sh  # filters Odoo --test-enable output (PASS/FAIL/ERROR)
+├── scripts/                # test-runner, ticket worktrees, secret scanner
 ├── pyproject.toml          # [tool.ruff] — supermodule-level ruff config
 ├── .pre-commit-config.yaml # supermodule: ruff + prettier + check-xml
+├── .gitleaks.toml          # secret-scan allowlist (make secret-scan)
 ├── README.md               # Spanish, user-facing setup guide
 ├── AGENTS.md               # this file (auto-loaded project context)
 ├── .gitignore              # custom-addons, .qodo, .ruff_cache (submodules are tracked)
@@ -157,16 +171,16 @@ Order matters — **the first path containing a module name wins**:
 Everything runs through Docker Compose. The `Makefile` wraps the common flows;
 raw `docker compose` equivalents are shown alongside.
 
-| Action                                          | Make target       | Raw command                           |
-| ----------------------------------------------- | ----------------- | ------------------------------------- |
-| Build the Odoo image (after Dockerfile change)  | `make build`      | `docker compose build --no-cache`     |
-| Start all services (detached)                   | `make up`         | `docker compose up -d`                |
-| Stop services (keeps volumes)                   | `make down`       | `docker compose down`                 |
-| Stop + delete volumes (wipe DB/files)           | `make down-clean` | `docker compose down -v`              |
-| View Odoo logs (follow)                         | `make logs`       | `docker compose logs -f web`          |
-| Service status                                  | `make ps`         | `docker compose ps`                   |
-| Bash inside the Odoo container                  | `make shell`      | `docker compose exec web bash`        |
-| Restart the web service                         | `make restart`    | `docker compose restart web`          |
+| Action                                         | Make target       | Raw command                       |
+| ---------------------------------------------- | ----------------- | --------------------------------- |
+| Build the Odoo image (after Dockerfile change) | `make build`      | `docker compose build --no-cache` |
+| Start all services (detached)                  | `make up`         | `docker compose up -d`            |
+| Stop services (keeps volumes)                  | `make down`       | `docker compose down`             |
+| Stop + delete volumes (wipe DB/files)          | `make down-clean` | `docker compose down -v`          |
+| View Odoo logs (follow)                        | `make logs`       | `docker compose logs -f web`      |
+| Service status                                 | `make ps`         | `docker compose ps`               |
+| Bash inside the Odoo container                 | `make shell`      | `docker compose exec web bash`    |
+| Restart the web service                        | `make restart`    | `docker compose restart web`      |
 
 `make help` lists all targets. Overridable variables: `DB` (default `odoo`),
 `MODULE` (default `base`), `TEST_TAGS`.
@@ -174,21 +188,28 @@ raw `docker compose` equivalents are shown alongside.
 Services and ports:
 
 - **web** — Odoo 19 (SOL3 image, local tag `soltec-localdev-odoo19:1.0`).
-  - Host port **8069** → http://localhost:8069
+  - Host port **8069** (`WEB_PORT` override) → http://localhost:8069
+  - Runs with `--workers=0` so the threaded server accepts the websocket
+    upgrade on the published port (Odoo 19 otherwise only serves websockets on
+    the evented port 8072, which the stack does not publish).
   - Addons path (see above); bind mount `./custom-addons:/mnt/custom-addons`;
     named volume `odoo-web-data:/var/lib/odoo`.
   - DB env: `HOST=db`, `USER=odoo`, `PASSWORD=odoo`.
 - **db** — `postgres:14`, user/db/pass `odoo`/`odoo` (init DB `postgres`),
   host `db:5432` on the `odoo-network`; volume `postgres-data`.
-- **pgadmin** — `dpage/pgadmin4`, host port **5050** → http://localhost:5050,
-  login `admin@hola.com` / `admin`; connect to host `db`, port `5432`,
-  user `odoo`, password `odoo`.
+- **pgadmin** — `dpage/pgadmin4`, host port **5050** (`PGADMIN_PORT` override)
+  → http://localhost:5050, login `admin@hola.com` / `admin`; connect to host
+  `db`, port `5432`, user `odoo`, password `odoo`.
+
+Parallel checkouts: put `WEB_PORT`/`PGADMIN_PORT` in a `.env` file (Compose
+reads it automatically) instead of editing `docker-compose.yml`.
 
 Notes:
 
-- No `.env`, no db-filter, no `--test-enable` in the compose `command`.
-  Create DBs via the web "Manage Databases" page (master password screen) and
-  pass `-d <db>` on every CLI invocation.
+- No `.env` is tracked (it is optional and only used to override ports), no
+  db-filter, no `--test-enable` in the compose `command`. Create DBs via the
+  web "Manage Databases" page (master password screen) and pass `-d <db>` on
+  every CLI invocation.
 - `docker compose exec web odoo` bypasses the entrypoint env vars, so **always**
   pass `--db_host=db --db_user=odoo --db_password=odoo` on CLI runs.
 - If the container is not running, use `docker compose run --rm web` instead of
@@ -308,7 +329,7 @@ make odoo-shell DB=<db>  # Python prompt with env/registry inside the container
     -d <db> -u <module> --i18n-overwrite --stop-after-init --http-port 8099
   ```
 - **Empty `msgstr` terms are skipped entirely** by the importer: they neither
-  overwrite nor *remove* an existing (bad) translation. If a DB already has a
+  overwrite nor _remove_ an existing (bad) translation. If a DB already has a
   bogus value for a term you blanked out, delete the language key from the JSONB
   directly:
   ```sql
@@ -330,10 +351,28 @@ make format    # autofix (ruff + prettier), won't fail
 - `pre-commit run --all-files` only scans files tracked by the top-level repo
   (infra files). Module code under `custom-addons/` is gitignored, so lint it
   with ruff directly: `ruff check custom-addons/<module>` (or `--fix`).
-- `submodules/odoo-argentina` carries its own adhoc pre-commit stack; if the
-  dir exists, run `make lint-odoo-ar` (or
-  `cd submodules/odoo-argentina && pre-commit run --all-files`).
+- Submodules with their own `.pre-commit-config.yaml`:
+  `cd submodules/<repo> && pre-commit run --all-files`. Submodules without one:
+  `ruff check submodules/<repo>`.
+- **No git hooks are installed** (`core.hooksPath` unset) — `git commit` runs
+  the linter only if pre-commit is invoked manually. Lint changed files with
+  `pre-commit run ruff --files <path>` and
+  `pre-commit run ruff-format --files <path>` before committing.
 - **No type checker** is configured (`mypy`/`pyright` absent).
+
+## Security scanning
+
+`make secret-scan` runs `gitleaks` (or `trufflehog`) over `SECRET_SCAN_PATHS`
+(default `.`) and falls back to the gitleaks Docker image when neither binary is
+installed. Findings are redacted and the target exits non-zero when something
+is found, so it can gate a release. Config: `.gitleaks.toml` (ignores
+`custom-addons/`, `.git/`, caches, `.ticket/` and `.env`); script:
+`scripts/secret-scan.sh`.
+
+```bash
+make secret-scan                                   # this checkout
+make secret-scan SECRET_SCAN_PATHS=". ../repo-b"    # several paths
+```
 
 ## Documentation
 
@@ -348,13 +387,13 @@ port, database and filestore, while sharing the main checkout's **Postgres
 server**, Docker network and image. This lets several opencode sessions (one
 terminal each) work without touching each other's tree, DB or port.
 
-| Resource | Ownership |
-| -------- | --------- |
-| Git worktree / branches | per ticket: `<main>/../soltec-tickets/<slug>` |
-| Odoo `web` container | per ticket (`docker compose -p tkt-<slug>`) |
-| Database `t_<slug>` | per ticket, hosted in the **main stack's** Postgres |
-| Filestore volume | per ticket, seeded from the golden DB's filestore |
-| Postgres, image, network | shared, owned by the main checkout |
+| Resource                 | Ownership                                           |
+| ------------------------ | --------------------------------------------------- |
+| Git worktree / branches  | per ticket: `<main>/../soltec-tickets/<slug>`       |
+| Odoo `web` container     | per ticket (`docker compose -p tkt-<slug>`)         |
+| Database `t_<slug>`      | per ticket, hosted in the **main stack's** Postgres |
+| Filestore volume         | per ticket, seeded from the golden DB's filestore   |
+| Postgres, image, network | shared, owned by the main checkout                  |
 
 One-time setup (in the main checkout):
 
@@ -383,12 +422,18 @@ How it works / rules:
 
 1. `ticket-new` creates the worktree from the main checkout's `HEAD`, then
    initialises the submodules and creates a branch `19.0-<slug>` in **each**
-   submodule at `origin/19.0` (falling back to the recorded revision offline).
+   submodule at `SUBMODULE_BASE_REF` (default `origin/19.0`, falling back to
+   the recorded revision offline). Set it when task work must start from an
+   integration branch, e.g.
+   `SUBMODULE_BASE_REF=origin/19.0-<project> make ticket-new SLUG=<slug>`.
    It commits the resulting gitlink bump on the ticket branch.
-2. The ticket DB is cloned with `CREATE DATABASE t_<slug> TEMPLATE
-   ticket_template`; the golden DB must stay unused (Postgres refuses to clone a
-   DB with connections). The filestore is copied from `ticket_template` into the
-   ticket's own volume.
+2. The ticket DB is cloned from `ticket_template` with
+   `CREATE DATABASE t_<slug> TEMPLATE ticket_template` when the golden DB has
+   no open connections, and with a `pg_dump`/`pg_restore` pipeline otherwise.
+   Postgres refuses to clone a DB that is in use, and the running Odoo keeps a
+   connection to every database it discovers, so the fallback is the usual path
+   while the main stack is up. The filestore is copied from `ticket_template`
+   into the ticket's own volume.
 3. The ticket `web` joins the main stack's external network, so `HOST=db`
    resolves; it does **not** start its own Postgres. The main `db` service must
    be up — `make ticket-up`/`ticket-new` start it if needed.
@@ -433,25 +478,25 @@ How it works / rules:
    `--http-port 8099` (a free port) so `-i`/`-u`/`--test-enable` runs don't
    collide with the running web container's 8069.
 5. **`Makefile` `ADDONS_PATH` includes `/mnt/extra-addons`** (same as the
-   compose command), so image-baked modules are visible to `make
-   install/upgrade/test` too.
+   compose command), so image-baked modules are visible to
+   `make install/upgrade/test` too.
 6. **Translations**: plain `-u` doesn't overwrite; use `--i18n-overwrite`;
    empty `msgstr` terms are skipped (never clean existing DB values).
-7. **Image versions**: `muevetec/soltec-odoo:19.0.6-dev` is Odoo 19 (correct).
-   The older tag `1.0.6-dev` is **Odoo 16** — do not switch the Dockerfile to
-   it.
+7. **Image versions**: `muevetec/soltec-odoo:19.0.10-dev` is Odoo 19
+   (correct). Older `19.0.x-dev` tags are also Odoo 19; the `1.0.6-dev` tag is
+   **Odoo 16** — do not switch the Dockerfile to it.
 8. **`mock_repo` placeholder**: `submodules/mock_repo/mock_module/` is a
    tracked placeholder (added in `42ded27`) that keeps the addons path valid
    while `submodules/` has no real modules. Keep it until you add your first
    real submodule, then it can be removed.
-10. **Branch model**: `19.0` is the generic base/environment branch. Do project
-    work on a utility branch (`19.0-<project>`) as a temporary tracker — the
-    lasting code lives in the `submodules/` repos, not in the branch. Don't mix
-    module commits between Odoo-version branches. Only commit/push when
-    explicitly asked.
-11. **Odoo-16 quick check**: a fresh image build silently downgrading to
+9. **Branch model**: `19.0` is the generic base/environment branch. Do project
+   work on a utility branch (`19.0-<project>`) as a temporary tracker — the
+   lasting code lives in the `submodules/` repos, not in the branch. Don't mix
+   module commits between Odoo-version branches. Only commit/push when
+   explicitly asked.
+10. **Odoo-16 quick check**: a fresh image build silently downgrading to
     "Odoo version 16.0…" in the logs means the Dockerfile `FROM` was changed to
     a wrong tag — verify after `make build`.
-12. **`arcaws.env.type`** changes apply live (no restart): switching
+11. **`arcaws.env.type`** changes apply live (no restart): switching
     homologation↔production takes effect immediately; an invalid value raises a
     `UserError` (no silent fallback).

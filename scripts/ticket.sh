@@ -22,9 +22,12 @@
 #   MAIN_PROJECT   (default: basename of the main checkout)
 #   MAIN_ROOT      (default: the main checkout, via git common dir)
 #   BASE_REF       (default: HEAD of the main checkout)  — used by `new`
+#   SUBMODULE_BASE_REF (default: origin/19.0)            — used by `new`
 #   SRC_DB         (default: admin)                      — used by `golden-refresh`
 
-set -euo pipefail
+# -E makes the ERR trap reach into the functions cmd_new uses, so a failure in
+# the middle of `new` still prints the partial-ticket cleanup hint.
+set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/ticket-lib.sh
@@ -60,17 +63,43 @@ wait_http() {
 init_submodules() {
   local dir=$1
   local slug=$2
-  local branch
+  local base_ref=${SUBMODULE_BASE_REF:-origin/19.0}
+  local branch _sha path _rest sub src
   branch=$(slug_branch "$slug")
 
-  git -C "$dir" submodule update --init --recursive
+  if ! git -C "$dir" submodule update --init --recursive; then
+    warn "could not initialise submodules from their remotes; cloning from the main checkout"
+    while read -r _sha path _rest; do
+      [[ -n "${path:-}" ]] || continue
+      _sha=${_sha#[-+ ]}
+      sub="$dir/$path"
+      src="$MAIN_ROOT/$path"
+      [[ -e "$src/.git" ]] || continue
+      rm -rf "$sub"
+      git -c protocol.file.allow=always clone --quiet "$src" "$sub"
+      git -C "$sub" checkout -q "$_sha"
+      local origin_url
+      origin_url=$(git -C "$src" remote get-url origin 2>/dev/null || true)
+      if [[ -n "$origin_url" ]]; then
+        git -C "$sub" remote set-url origin "$origin_url"
+      fi
+      git -C "$dir" submodule absorbgitdirs "$path" 2>/dev/null || true
+    done < <(git -C "$dir" submodule status 2>/dev/null || true)
+  fi
 
   while read -r _sha path _rest; do
     [[ -n "${path:-}" ]] || continue
-    local sub="$dir/$path"
+    sub="$dir/$path"
     [[ -e "$sub/.git" ]] || continue
 
-    if git -C "$sub" fetch --quiet origin 19.0 2>/dev/null &&
+    if [[ -n "${SUBMODULE_BASE_REF:-}" ]] &&
+      { git -C "$sub" rev-parse --verify --quiet "$base_ref" >/dev/null ||
+        git -C "$sub" rev-parse --verify --quiet "refs/remotes/origin/$base_ref" >/dev/null; }; then
+      local resolved=$base_ref
+      git -C "$sub" rev-parse --verify --quiet "$resolved" >/dev/null ||
+        resolved="refs/remotes/origin/$base_ref"
+      git -C "$sub" checkout -q -B "$branch" "$resolved"
+    elif git -C "$sub" fetch --quiet origin 19.0 2>/dev/null &&
       git -C "$sub" rev-parse --verify --quiet refs/remotes/origin/19.0 >/dev/null; then
       if ! git -C "$sub" merge-base --is-ancestor HEAD refs/remotes/origin/19.0; then
         warn "$path: the recorded revision is not an ancestor of origin/19.0 (commits may diverge)"
@@ -84,7 +113,7 @@ init_submodules() {
 
   if ! git -C "$dir" diff --quiet -- submodules; then
     git -C "$dir" add submodules
-    git -C "$dir" commit -qm "[CHORE] $slug: start submodules at origin/19.0"
+    git -C "$dir" commit -qm "[CHORE] $slug: start submodules at ${base_ref}"
   fi
 }
 
@@ -103,9 +132,10 @@ cmd_new() {
 
   [[ -f "$MAIN_ROOT/docker-compose.yml" ]] ||
     die "main checkout not found at $MAIN_ROOT"
-  [[ -e "$dir" ]] && die "ticket directory already exists: $dir"
+  [[ -e "$dir" ]] &&
+    die "ticket directory already exists: $dir (remove the leftovers with: make ticket-done SLUG=$slug FORCE=1)"
   git -C "$MAIN_ROOT" show-ref --verify --quiet "refs/heads/$branch" &&
-    die "branch '$branch' already exists in $MAIN_ROOT"
+    die "branch '$branch' already exists in $MAIN_ROOT (delete it with: git -C $MAIN_ROOT branch -D $branch)"
 
   require_image "$DEFAULT_IMAGE_TAG"
   ensure_db_up
@@ -129,7 +159,7 @@ cmd_new() {
   git -C "$MAIN_ROOT" worktree add -b "$branch" "$dir" "$base_sha"
   created=1
 
-  info "initialising submodules and branching them at origin/19.0"
+  info "initialising submodules and branching them at ${SUBMODULE_BASE_REF:-origin/19.0}"
   init_submodules "$dir" "$slug"
 
   info "syncing submodules/ -> custom-addons/"
@@ -172,6 +202,9 @@ cmd_up() {
   load_ticket "${1:-}"
   ensure_db_up
   ticket_compose up -d web
+  # make the printed URL usable: the container starts before Odoo has loaded
+  # its registry, so a plain up returns while the port still resets.
+  wait_http "$WEB_PORT"
   printf 'Ticket %s: http://localhost:%s\n' "$TICKET_SLUG" "$WEB_PORT"
 }
 
@@ -188,6 +221,7 @@ cmd_logs() {
 
 cmd_shell() {
   load_ticket "${1:-}"
+  require_web
   ticket_compose exec web bash
 }
 
@@ -200,6 +234,7 @@ cmd_dbshell() {
 cmd_upgrade() {
   load_ticket "${1:-}"
   [[ -n "${MODULE:-}" ]] || die "MODULE=<module> is required"
+  require_web
   ticket_compose exec -T web \
     odoo --addons-path="$ADDONS_PATH" \
     --db_host=db --db_user=odoo --db_password=odoo \
@@ -209,6 +244,7 @@ cmd_upgrade() {
 cmd_test() {
   load_ticket "${1:-}"
   [[ -n "${MODULE:-}" ]] || die "MODULE=<module> is required"
+  require_web
 
   local args=(
     exec -T web odoo
@@ -311,11 +347,11 @@ cmd_done() {
 
   info "removing worktree $dir"
   if [[ -e "$dir" ]]; then
-    if [[ "${FORCE:-0}" == "1" ]]; then
-      git -C "$MAIN_ROOT" worktree remove --force "$dir"
-    else
-      git -C "$MAIN_ROOT" worktree remove "$dir"
-    fi
+    # git refuses to remove a worktree that contains submodules, so --force is
+    # always required here. Uncommitted or unpushed work was already rejected
+    # above by collect_problems unless FORCE=1, and the worktree only holds
+    # generated files (.ticket/, .env, custom-addons/) beyond that.
+    git -C "$MAIN_ROOT" worktree remove --force "$dir"
   fi
   git -C "$MAIN_ROOT" worktree prune
 
@@ -324,6 +360,10 @@ cmd_done() {
   else
     printf 'Branch %s kept (not merged into HEAD, or already gone).\n' "$TICKET_BRANCH"
   fi
+
+  # Nothing else to clean: git removes .git/worktrees/<slug>/ together with its
+  # modules/ subtree, so the per-submodule branches created by init_submodules
+  # disappear together with the worktree.
 
   printf 'Ticket %s removed.\n' "$TICKET_SLUG"
 }
@@ -365,7 +405,9 @@ cmd_golden_refresh() {
 
   [[ "$src" != "$GOLDEN_DB" ]] || die "SRC_DB cannot be the golden DB itself"
   ensure_db_up
-  db_exists "$src" || die "source database '$src' does not exist"
+  db_exists "$src" ||
+    die "source database '$src' does not exist.
+Available databases: $(list_databases)"
 
   tmp=$(mktemp)
   trap 'rm -f "${tmp:-}"' EXIT
