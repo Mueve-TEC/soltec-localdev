@@ -29,7 +29,7 @@ These steps are enough to start coding; they are **not** the pilot gate.
 
 1. Build and start the stack (both checkouts use the same compose file):
    ```bash
-   make build          # Dockerfile now uses soltec-odoo 19.0.10-dev
+   make build          # Dockerfile now uses soltec-odoo 19.0.12-dev
    make up
    ```
 2. Sync the submodules into `custom-addons/` after any branch switch:
