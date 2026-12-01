@@ -31,7 +31,7 @@ to develop and test the SolTec / SOL3 Argentine localization modules
 What it is / is not:
 
 - It does **not** contain the Odoo server source — it rides on the SOL3 base
-  image `muevetec/soltec-odoo:19.0.10-dev` (`FROM` in `Dockerfile`; Odoo Server
+  image `muevetec/soltec-odoo:19.0.12-dev` (`FROM` in `Dockerfile`; Odoo Server
   19.0-20260908).
 - The base image **bakes in ~123 modules** at `/mnt/extra-addons` (the
   read-only production baseline). The editable layer is **`custom-addons/`**
@@ -112,7 +112,7 @@ if task involves <one of the rows above>:
 
 ```
 soltec-localdev-odoo19/
-├── Dockerfile              # FROM muevetec/soltec-odoo:19.0.10-dev (SOL3, Odoo 19)
+├── Dockerfile              # FROM muevetec/soltec-odoo:19.0.12-dev (SOL3, Odoo 19)
 ├── docker-compose.yml      # web (Odoo) + db (postgres:14) + pgadmin
 ├── Makefile                # wrappers: build/up/down/install/upgrade/test/lint…
 ├── scripts/                # test-runner, ticket worktrees, secret scanner
@@ -482,7 +482,7 @@ How it works / rules:
    `make install/upgrade/test` too.
 6. **Translations**: plain `-u` doesn't overwrite; use `--i18n-overwrite`;
    empty `msgstr` terms are skipped (never clean existing DB values).
-7. **Image versions**: `muevetec/soltec-odoo:19.0.10-dev` is Odoo 19
+7. **Image versions**: `muevetec/soltec-odoo:19.0.12-dev` is Odoo 19
    (correct). Older `19.0.x-dev` tags are also Odoo 19; the `1.0.6-dev` tag is
    **Odoo 16** — do not switch the Dockerfile to it.
 8. **`mock_repo` placeholder**: `submodules/mock_repo/mock_module/` is a
