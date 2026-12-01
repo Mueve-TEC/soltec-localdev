@@ -10,6 +10,9 @@
 #   MODULE    Módulo target para install/upgrade/test (default: base)
 #   TEST_TAGS Filtro --test-tags extra (default: vacío = todos los tests del módulo)
 #   SLUG      Ticket para los targets ticket-* (opcional dentro del worktree)
+#   SUBMODULE_BASE_REF  Rama base de los submódulos al crear un ticket
+#                       (default: origin/19.0)
+#   SECRET_SCAN_PATHS   Rutas a escanear con `make secret-scan` (default: .)
 
 # Escrito por `make ticket-new`; ausente en el checkout principal.
 -include .ticket/env.mk

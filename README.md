@@ -198,4 +198,4 @@ make secret-scan SECRET_SCAN_PATHS=". ../invoice-item-extractor ../facturas-back
 
 Usa `gitleaks` o `trufflehog`; si no están instalados, cae al contenedor Docker
 de gitleaks. Los hallazgos se muestran redactados y el comando termina con error
-si encuentra credenciales.
+si encuentra credenciales. La configuración está en `.gitleaks.toml`.

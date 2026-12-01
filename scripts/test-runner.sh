@@ -8,13 +8,13 @@
 #   bash scripts/test-runner.sh docker compose exec web odoo \
 #     --addons-path=/mnt/custom-addons,/usr/lib/python3/dist-packages/odoo/addons \
 #     --db_host=db --db_user=odoo --db_password=odoo \
-#     -d sindicato -u union_affiliation --test-enable --stop-after-init \
+#     -d <db> -u <module> --test-enable --stop-after-init \
 #     --http-port=8099 --log-level=info
 #
 # Two server generations are supported:
 #   * older images (19.0.6) log "odoo.tests.result: X failed, Y error(s) of Z
 #     tests when loading database '...'";
-#   * newer images (19.0.9) only log "<n> post-tests in <t>s" and report the
+#   * newer images (19.0.9+) only log "<n> post-tests in <t>s" and report the
 #     outcome through the process exit code.
 
 set -euo pipefail

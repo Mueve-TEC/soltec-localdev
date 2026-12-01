@@ -60,7 +60,13 @@ Branch model & source of truth:
   committed and pushed inside each submodule; this supermodule only bumps the
   gitlink pointer to record which revision is in use.
 - **`19.0` is the generic base branch** — a reusable local-development
-  environment template with no project-specific modules.
+  environment template with no project-specific modules. Only reusable
+  infrastructure (Dockerfile, compose files, Makefile, scripts, lint/security
+  tooling, docs) lands here: anything needed by _every_ Odoo development task.
+- **Every task gets its own branch** (`19.0-<task>`) off `19.0`; never commit
+  task-specific development (modules, submodule pins, plans, domain docs)
+  directly on `19.0`. Merge the branch back only if it produced reusable
+  tooling; otherwise leave the durable result in the submodule repos.
 - **`19.0-dev` (this branch)** carries the project's actual submodules — see
   [Tracked submodules](#tracked-submodules) below.
 - **Project/development branches** (e.g. `19.0-<project>`) are _utility_
@@ -142,25 +148,22 @@ tool, and they are additive (load more than one if a task crosses domains).
 
 ### Which skill to load when
 
-| If the task is…                                                   | Load                   |
-| ----------------------------------------------------------------- | ---------------------- |
-| Write / review Python models, XML views, wizards, manifests       | `odoo-development`     |
-| Migrate module code between Odoo versions (16/17/18 → 19)         | `odoo-upgrade`         |
-| Write or run `tests/` (TransactionCase, HttpCase, tours)          | `odoo-automated-tests` |
-| Review a module, a Python file, or an XML view                    | `odoo-code-review`     |
-| Audit access rules, sudo, SQL injection, controllers              | `odoo-security`        |
-| OCA conventions, scaffold a new OCA-style module                  | `odoo-oca-developer`   |
-| Generate test skeletons, mock data, coverage analysis             | `odoo-test`            |
-| Discover / install an agent skill you don't have                  | `find-skills`          |
-| House rules for addon code (structure, manifest, ORM, XML, tests) | `odoo-guidelines`      |
-| House rules for `static/src/` JS, Owl templates and SCSS          | `odoo-web-guidelines`  |
-| Review a diff / commit / PR / module against Odoo house rules     | `odoo-review`          |
-| Commit message format / branch choice / PR hygiene (Odoo repos)   | `odoo-git`             |
+| If the task is…                                                 | Load                                            |
+| --------------------------------------------------------------- | ----------------------------------------------- |
+| Write / review Python models, XML views, wizards, manifests     | `odoo-development`, `odoo-guidelines`           |
+| Migrate module code between Odoo versions (16/17/18 → 19)       | `odoo-upgrade`                                  |
+| Write or run `tests/` (TransactionCase, HttpCase, tours)        | `odoo-automated-tests`                          |
+| Review a module, a Python file, an XML view or a diff           | `odoo-review`, `odoo-guidelines`                |
+| Audit access rules, sudo, SQL injection, controllers            | `odoo-security`                                 |
+| House rules for `static/src/` JS, Owl templates and SCSS        | `odoo-web-guidelines`                           |
+| Commit message format / branch choice / PR hygiene (Odoo repos) | `odoo-git`                                      |
+| OCA conventions, scaffold a new OCA-style module                | install `odoo-oca-developer` with `find-skills` |
+| Discover / install an agent skill you don't have                | `find-skills`                                   |
 
-These skills are installed globally in `~/.agents/skills/`, **except**
-`odoo-code-review`, `odoo-oca-developer` and `odoo-test` (not currently
-installed — add them with `find-skills`, or fall back to `odoo-review` /
-`odoo-guidelines` for review and `odoo-automated-tests` for tests).
+These skills are installed globally in `~/.agents/skills/`. The third-party
+`odoo-code-review`, `odoo-oca-developer` and `odoo-test` are **not** installed —
+use `odoo-review` / `odoo-guidelines` for review and `odoo-automated-tests` for
+tests, or add them with `find-skills`.
 
 Other skills installed globally (general purpose): `customize-opencode`
 (editing opencode's own config), `grill-me` / `grill-with-docs` (design
@@ -217,9 +220,10 @@ soltec-localdev-odoo19/
 ├── Dockerfile              # FROM muevetec/soltec-odoo:19.0.10-dev (SOL3, Odoo 19)
 ├── docker-compose.yml      # web (Odoo) + db (postgres:14) + pgadmin (+ optional embedding sidecar)
 ├── Makefile                # wrappers: build/up/down/install/upgrade/test/lint…
-├── scripts/test-runner.sh  # filters Odoo --test-enable output (PASS/FAIL/ERROR)
+├── scripts/                # test-runner, ticket worktrees, secret scanner
 ├── pyproject.toml          # [tool.ruff] — supermodule-level ruff config
 ├── .pre-commit-config.yaml # supermodule: ruff + prettier + check-xml
+├── .gitleaks.toml          # secret-scan allowlist (make secret-scan)
 ├── README.md               # Spanish, user-facing setup guide
 ├── AGENTS.md               # this file (auto-loaded project context)
 ├── .gitignore              # custom-addons, .qodo, .ruff_cache (submodules are tracked)
@@ -290,6 +294,9 @@ Services and ports:
 
 - **web** — Odoo 19 (SOL3 image, local tag `soltec-localdev-odoo19:1.0`).
   - Host port **8070** (`WEB_PORT` override) → http://localhost:8070
+  - Runs with `--workers=0` so the threaded server accepts the websocket
+    upgrade on the published port (Odoo 19 otherwise only serves websockets on
+    the evented port 8072, which the stack does not publish).
   - Addons path (see above); bind mount `./custom-addons:/mnt/custom-addons`;
     named volume `odoo-web-data:/var/lib/odoo`.
   - DB env: `HOST=db`, `USER=odoo`, `PASSWORD=odoo`.
@@ -310,6 +317,9 @@ Services and ports:
   addons path. The model is downloaded at image build time; swapping it
   requires the `EMBEDDING_MODEL`/`EMBEDDING_MODEL_FILE`/`EMBEDDING_DIM` build
   args. See the sidecar README and ADR 0006.
+
+Parallel checkouts: put `WEB_PORT`/`PGADMIN_PORT` in a `.env` file (Compose
+reads it automatically) instead of editing `docker-compose.yml`.
 
 Notes:
 
@@ -567,12 +577,15 @@ How it works / rules:
 
 1. `ticket-new` creates the worktree from the main checkout's `HEAD`, then
    initialises the submodules and creates a branch `19.0-<slug>` in **each**
-   submodule at `origin/19.0` (falling back to the recorded revision offline).
+   submodule at `SUBMODULE_BASE_REF` (default `origin/19.0`, falling back to
+   the recorded revision offline). Set it when task work must start from an
+   integration branch, e.g.
+   `SUBMODULE_BASE_REF=origin/19.0-<project> make ticket-new SLUG=<slug>`.
    It commits the resulting gitlink bump on the ticket branch.
-2. The ticket DB is cloned from `ticket_template` with `CREATE DATABASE
-t_<slug> TEMPLATE ticket_template` when the golden DB has no open
-   connections, and with a `pg_dump`/`pg_restore` pipeline otherwise. Postgres
-   refuses to clone a DB that is in use, and the running Odoo keeps a
+2. The ticket DB is cloned from `ticket_template` with
+   `CREATE DATABASE t_<slug> TEMPLATE ticket_template` when the golden DB has
+   no open connections, and with a `pg_dump`/`pg_restore` pipeline otherwise.
+   Postgres refuses to clone a DB that is in use, and the running Odoo keeps a
    connection to every database it discovers, so the fallback is the usual
    path while the main stack is up. The filestore is copied from
    `ticket_template` into the ticket's own volume.
@@ -620,13 +633,13 @@ t_<slug> TEMPLATE ticket_template` when the golden DB has no open
    `--http-port 8099` (a free port) so `-i`/`-u`/`--test-enable` runs don't
    collide with the running web container's 8070.
 5. **`Makefile` `ADDONS_PATH` includes `/mnt/extra-addons`** (same as the
-   compose command), so image-baked modules are visible to `make
-install/upgrade/test` too.
+   compose command), so image-baked modules are visible to
+   `make install/upgrade/test` too.
 6. **Translations**: plain `-u` doesn't overwrite; use `--i18n-overwrite`;
    empty `msgstr` terms are skipped (never clean existing DB values).
-7. **Image versions**: `muevetec/soltec-odoo:19.0.10-dev` is Odoo 19 (correct).
-   The older `19.0.6-dev` tag is also Odoo 19; the `1.0.6-dev` tag is **Odoo
-   16** — do not switch the Dockerfile to it.
+7. **Image versions**: `muevetec/soltec-odoo:19.0.10-dev` is Odoo 19
+   (correct). Older `19.0.x-dev` tags are also Odoo 19; the `1.0.6-dev` tag is
+   **Odoo 16** — do not switch the Dockerfile to it.
 8. **`mock_repo` placeholder**: `submodules/mock_repo/mock_module/` is a
    tracked placeholder (added in `42ded27`). This branch now ships real
    submodules ([Tracked submodules](#tracked-submodules)), so the placeholder is
