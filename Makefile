@@ -1,12 +1,14 @@
 # Makefile — soltec-localdev-odoo19
 #
 # Envoltorios sobre `docker compose` + Odoo CLI para no memorizar comandos.
-# La base de datos Odoo se selecciona con DB (default: odoo). El módulo con
-# MODULE (ej. `make upgrade MODULE=l10n_ar_tax`).
+# La base de datos Odoo se selecciona con DB; es obligatoria en install,
+# upgrade, test, test-install, test-raw y test-install-raw fuera de tickets.
+# El módulo con MODULE (ej. `make upgrade DB=<db> MODULE=l10n_ar_tax`).
 #
 # Variables:
-#   DB        Nombre de la base de datos Odoo (default: odoo; en un worktree de
-#             ticket se toma automáticamente de .ticket/env.mk)
+#   DB        Nombre de la base de datos Odoo (obligatoria en los targets que
+#             tocan la base; en un worktree de ticket se toma automáticamente
+#             de .ticket/env.mk. El default `odoo` solo aplica a otros targets)
 #   MODULE    Módulo target para install/upgrade/test (default: base)
 #   TEST_TAGS Filtro --test-tags extra (default: vacío = todos los tests del módulo)
 #   SLUG      Ticket para los targets ticket-* (opcional dentro del worktree)
@@ -68,40 +70,57 @@ restart:        ## Restart del servicio web
 	$(DOCKER_COMPOSE) restart web
 
 # ---------------------------------------------------------------------------
+# Guardas de base de datos
+# ---------------------------------------------------------------------------
+# Los targets que tocan una base fallan si DB quedó en el default del archivo
+# (`odoo`) y no hay TICKET_DB. DB=odoo explícita (comando o entorno) es válida.
+.PHONY: require-db
+require-db:
+	@if [ -z "$(strip $(DB))" ]; then \
+		printf 'ERROR: DB está vacía. Pasá DB=<db> explícita (ej.: make test DB=<db> MODULE=<module>).\n' >&2; \
+		exit 1; \
+	fi; \
+	if [ "$(origin DB)" = "file" ] && [ -z "$(strip $(TICKET_DB))" ]; then \
+		printf 'ERROR: DB es obligatoria en este target fuera de un ticket.\n' >&2; \
+		printf 'Pasá DB=<db> explícita (ej.: make upgrade DB=<db> MODULE=<module>) o trabajá en un worktree de ticket con .ticket/env.mk.\n' >&2; \
+		exit 1; \
+	fi
+
+# ---------------------------------------------------------------------------
 # Módulos: sync submodules -> custom-addons, install, upgrade
 # ---------------------------------------------------------------------------
 .PHONY: sync install upgrade
 sync:           ## Sincronizar submodules/ hacia custom-addons/ (copy_addons.sh)
 	bash copy_addons.sh
 
-install:        ## Instalar MODULE en DB  (docker compose exec web odoo -i)
+install: require-db  ## Instalar MODULE en DB (DB=<db> obligatoria fuera de tickets)
 	$(ODOO_RUN) $(ODOO_CMD) -d $(DB) -i $(MODULE) --stop-after-init
 
-upgrade:        ## Actualizar MODULE en DB (docker compose exec web odoo -u)
+upgrade: require-db  ## Actualizar MODULE en DB (DB=<db> obligatoria fuera de tickets)
 	$(ODOO_RUN) $(ODOO_CMD) -d $(DB) -u $(MODULE) --stop-after-init
 
 # ---------------------------------------------------------------------------
 # Tests Odoo (--test-enable + --test-tags)
 # ---------------------------------------------------------------------------
 .PHONY: test test-install test-raw test-install-raw
-test:           ## Correr tests de MODULE (upgrade + --test-enable, output filtrado)
+test: require-db  ## Correr tests de MODULE (upgrade + --test-enable, output filtrado)
 	@bash scripts/test-runner.sh $(ODOO_RUN) $(ODOO_CMD) -d $(DB) -u $(MODULE) \
 		--test-enable $(if $(TEST_TAGS),--test-tags='$(TEST_TAGS)') \
 		--stop-after-init --log-level=info
 
-test-install:   ## Correr tests de MODULE vía -i (instalación fresca, output filtrado)
+test-install: require-db  ## Correr tests de MODULE vía -i (instalación fresca, filtrado)
 	@bash scripts/test-runner.sh $(ODOO_RUN) $(ODOO_CMD) -d $(DB) -i $(MODULE) \
 		--test-enable $(if $(TEST_TAGS),--test-tags='$(TEST_TAGS)') \
 		--stop-after-init --log-level=info
 
-test-raw:       ## Correr tests de MODULE SIN filtrar (output completo de Odoo)
-	$(ODOO_RUN) $(ODOO_CMD) -d $(DB) -u $(MODULE) --test-enable \
-		$(if $(TEST_TAGS),--test-tags='$(TEST_TAGS)') \
+test-raw: require-db  ## Correr tests de MODULE con output completo (mismas guardas)
+	@TEST_RUNNER_RAW=1 bash scripts/test-runner.sh $(ODOO_RUN) $(ODOO_CMD) -d $(DB) -u $(MODULE) \
+		--test-enable $(if $(TEST_TAGS),--test-tags='$(TEST_TAGS)') \
 		--stop-after-init --log-level=info
 
-test-install-raw: ## Correr tests de MODULE vía -i SIN filtrar
-	$(ODOO_RUN) $(ODOO_CMD) -d $(DB) -i $(MODULE) --test-enable \
-		$(if $(TEST_TAGS),--test-tags='$(TEST_TAGS)') \
+test-install-raw: require-db  ## Correr tests de MODULE vía -i con output completo
+	@TEST_RUNNER_RAW=1 bash scripts/test-runner.sh $(ODOO_RUN) $(ODOO_CMD) -d $(DB) -i $(MODULE) \
+		--test-enable $(if $(TEST_TAGS),--test-tags='$(TEST_TAGS)') \
 		--stop-after-init --log-level=info
 
 # ---------------------------------------------------------------------------
@@ -194,5 +213,5 @@ secret-scan:    ## Buscar secretos con gitleaks/trufflehog (paths: SECRET_SCAN_P
 # ---------------------------------------------------------------------------
 .DEFAULT_GOAL := help
 help:           ## Mostrar esta ayuda
-	@awk 'BEGIN {FS = ":.*##"; printf "Uso:\n  make <target> [DB=...] [MODULE=...] [TEST_TAGS=...]\n\nTargets:\n"} \
+	@awk 'BEGIN {FS = ":.*##"; printf "Uso:\n  make <target> [DB=...] [MODULE=...] [TEST_TAGS=...]\n\n  DB es obligatoria en install, upgrade, test, test-install, test-raw y test-install-raw fuera de tickets.\n\nTargets:\n"} \
 	/^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)

@@ -77,6 +77,43 @@ Skills provide specialized instructions/workflows for specific tasks. They are
 **not** auto-loaded — the agent must invoke them explicitly with the `skill`
 tool, and they are additive (load more than one if a task crosses domains).
 
+### OpenCode orchestration (project-local)
+
+This checkout defines an Odoo-specific orchestrator/worker team under
+`.opencode/agents/odoo/`: `odoo/orchestrator`, `odoo/explore`,
+`odoo/implementer`, `odoo/tester` and `odoo/reviewer`. New sessions default to
+`odoo/orchestrator`; changing the default does not switch an existing session.
+Use `/odoo <task>` to select the Odoo orchestrator and `/dev <task>` to return to
+the global general-purpose `orchestrator`. `/dev` requires the user's global
+`orchestrator` agent from the global OpenCode configuration, not this repo; if it
+is missing or renamed, `/dev` fails while `/odoo` keeps working. The global
+configuration remains unchanged and still applies outside this project.
+
+Version `AGENTS.md` and the whole `.opencode/` directory together. Ticket
+worktrees are created from the checkout's `HEAD`, so a worktree inherits the team
+only when both are committed at the same revision; otherwise it gets the agent or
+skill docs without the matching configuration (or vice versa).
+
+The Odoo team loads the project skill `soltec-odoo`
+(`.opencode/skills/soltec-odoo/SKILL.md`) for the role-based
+`submodules/ -> make sync -> restart/upgrade -> tests -> review` workflow, then
+loads the applicable domain skills below. Workers start with fresh context, so
+the orchestrator must include the required skill IDs and explicit DB/module
+context when delegating.
+
+Validate the local setup (read-only: no Docker, no DB, no file writes) with:
+
+```bash
+scripts/check-opencode.sh
+```
+
+It reads `opencode debug agents` and `opencode debug config` with jq and checks
+last-match-wins effective permissions (including `action`/`resource` `*` rules):
+the local default agent, the five `odoo/*` agents and their modes, the
+orchestrator's edit/shell deny and its four-worker subagent allowlist, the
+workers' subagent deny, the skill and command files, and the global
+`orchestrator` that `/dev` needs.
+
 ### Which skill to load when
 
 | If the task is…                                                 | Load                                            |
@@ -115,7 +152,8 @@ soltec-localdev-odoo19/
 ├── Dockerfile              # FROM muevetec/soltec-odoo:19.0.12-dev (SOL3, Odoo 19)
 ├── docker-compose.yml      # web (Odoo) + db (postgres:14) + pgadmin
 ├── Makefile                # wrappers: build/up/down/install/upgrade/test/lint…
-├── scripts/                # test-runner, ticket worktrees, secret scanner
+├── scripts/                # test-runner + selftest, ticket worktrees, secret scanner, OpenCode checks
+├── .opencode/              # project-local OpenCode team: agents/odoo, commands, soltec-odoo skill, config
 ├── pyproject.toml          # [tool.ruff] — supermodule-level ruff config
 ├── .pre-commit-config.yaml # supermodule: ruff + prettier + check-xml
 ├── .gitleaks.toml          # secret-scan allowlist (make secret-scan)
@@ -138,7 +176,8 @@ Key concepts:
   `copy_addons.sh`.
 - The files you can and should version-control are the infra:
   `Dockerfile`, `docker-compose.yml`, `Makefile`, `scripts/`, README/AGENTS,
-  `.pre-commit-config.yaml`, `pyproject.toml`, `.gitignore`, `.gitmodules`.
+  `.opencode/`, `.pre-commit-config.yaml`, `pyproject.toml`, `.gitignore`,
+  `.gitmodules`.
   Module code lives in the `submodules/` submodules (tracked as gitlinks;
   commit there first, then update the pointer here).
 
@@ -284,11 +323,37 @@ The `Makefile` wraps Odoo's built-in runner with output filtering via
 `scripts/test-runner.sh`:
 
 ```bash
-make test MODULE=<module_name>            # -u + --test-enable, filtered output
-make test MODULE=<module_name> TEST_TAGS=/soltec:<module>   # narrowed
-make test-install MODULE=<module_name>    # fresh install (-i) + tests
-make test-raw MODULE=<module_name>        # unfiltered Odoo output
+make test DB=<db> MODULE=<module_name>            # -u + --test-enable, filtered output
+make test DB=<db> MODULE=<module_name> TEST_TAGS=/soltec:<module>   # narrowed
+make test-install DB=<db> MODULE=<module_name>    # fresh install (-i) + tests
+make test-raw DB=<db> MODULE=<module_name>        # full Odoo output, same guards
 ```
+
+`DB=<db>` is mandatory for `install`, `upgrade`, `test`, `test-install`,
+`test-raw` and `test-install-raw`: each depends on the `require-db` guard and
+fails instead of silently using the file default `odoo`. `DB=odoo` is accepted
+when passed explicitly (command line or environment). Inside a ticket worktree
+the DB comes from `.ticket/env.mk` (`TICKET_DB`), so it can be omitted there.
+
+Both the filtered and raw runners, and `make ticket-test`, fail even when Odoo
+exits with code 0 when the log contains `invalid module names, ignored:`,
+`Failed to initialize database` or `Failed to load registry`. They also fail
+when no tests actually ran:
+
+- with an `odoo.tests.result:` line, the reported total must be greater than 0;
+- otherwise, when a `post-tests` line exists, its count must be parsable and
+  greater than 0, even if `odoo.tests.stats` reports tests;
+- `odoo.tests.stats` is only a fallback when there is no `post-tests` line; a
+  positive aggregate total then allows success.
+
+Ticket worktrees created before the commit that introduced these guards do not
+inherit them automatically: rebase the ticket branch or include that commit.
+`make ticket-test` run from the main checkout uses the main checkout's
+`scripts/test-runner.sh`.
+
+`scripts/check-test-runner.sh` is a read-only selftest (no Docker, no DB, no
+repo writes) that exercises the runner with simulated commands and the
+`require-db` matrix.
 
 Raw equivalent:
 
@@ -412,7 +477,9 @@ opencode
 
 Inside the ticket worktree the usual targets work and are pinned to the ticket
 DB (`.ticket/env.mk`): `make sync`, `make upgrade MODULE=<m>`,
-`make test MODULE=<m>`, `make shell`, `make ticket-dbshell`, `make ticket-logs`.
+`make test MODULE=<m>` (filtered) and `make ticket-test MODULE=<m>` (full
+output), both with the same zero-test and invalid-module guards, `make shell`,
+`make ticket-dbshell`, `make ticket-logs`.
 Lifecycle: `make ticket-up | ticket-down | ticket-list | ticket-done SLUG=...`
 (`KEEP=1` keeps everything and only stops the web; `FORCE=1` bypasses the
 unpushed-commits guard). `make golden-refresh` re-seeds the golden DB from

@@ -246,7 +246,15 @@ cmd_test() {
   [[ -n "${MODULE:-}" ]] || die "MODULE=<module> is required"
   require_web
 
+  # The runner executes its command in a child process, where ticket_compose()
+  # is not visible. Pass the concrete docker compose invocation instead, using
+  # the same project, files and env file as ticket_compose(), and keep the full
+  # (raw) output plus the runner's guards.
   local args=(
+    --project-directory "$TICKET_DIR"
+    -p "$TICKET_PROJECT"
+    -f docker-compose.ticket.yml
+    --env-file .env
     exec -T web odoo
     --addons-path="$ADDONS_PATH"
     --db_host=db --db_user=odoo --db_password=odoo
@@ -255,7 +263,10 @@ cmd_test() {
   [[ -n "${TEST_TAGS:-}" ]] && args+=(--test-tags="$TEST_TAGS")
   args+=(--stop-after-init --http-port=8099 --log-level=info)
 
-  ticket_compose "${args[@]}"
+  (
+    cd "$TICKET_DIR"
+    TEST_RUNNER_RAW=1 bash "$SCRIPT_DIR/test-runner.sh" docker compose "${args[@]}"
+  )
 }
 
 cmd_list() {
