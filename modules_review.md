@@ -267,7 +267,7 @@ ruff-format --files <path>`.
   behavior must be verified (union\_\*, payment_sipago).
 - **Tags:** every class `@tagged('post_install', '-at_install')` **plus the
   module name** (`@tagged('l10n_ar_fiscal_ws')`, …) so the harness can narrow:
-  `make test MODULE=<m> TEST_TAGS=/<m>`.
+  `make test DB=<db> MODULE=<m> TEST_TAGS=/<m>`.
 - **Fixtures:** `setUpClass` (not `setUp`) with `cls.env`; explicit dates
   (never `today()`-dependent assertions); reuse
   `submodules/payment-sipago/*_response_example.json` as HTTP fixtures.
@@ -282,7 +282,7 @@ ruff-format --files <path>`.
   ACLs (union quartet already has it — extend; add to fiscal_ws, factura_qr,
   inflation_adjustment, sipago if it defines models).
 - **Baseline first:** run the existing suite before touching anything
-  (`make test MODULE=<m>`) and fix reds before adding coverage.
+  (`make test DB=<db> MODULE=<m>`) and fix reds before adding coverage.
 - **Where to run:** a dedicated, disposable test DB in the harness
   (`test_correo` was created for `delivery_correo_argentino`; AGENTS.md lists
   `test_pos`, `pos_fix`, `admin`). Never test against a DB that matters.
@@ -292,7 +292,7 @@ ruff-format --files <path>`.
   (`adapter._session.request = Mock(side_effect=[...])`) for a request
   sequence, and `patch.object(type(carrier), "log_xml")` to capture debug
   logging. See `delivery_correo_argentino/tests/`.
-- **Migration/data notes:** `make test-install` exercises fresh-install paths;
+- **Migration/data notes:** `make test-install DB=<db>` exercises fresh-install paths;
   `arcaws.xml` template changes require `-u` on every DB (AGENTS.md #12);
   translations via `--i18n-overwrite` (AGENTS.md #6).
 
@@ -305,7 +305,7 @@ ruff-format --files <path>`.
 | `l10n_ar_pos_afipws_fe`        | 1 file   | extend (TransactionCase; tour only if UI logic appears) | POS order → FE with mocked fiscal backend; error surfacing to POS; `pos.config` fiscal fields validation                                                                                                                                                                                                                                                                                                                                                |
 | `l10n_ar_factura_qr`           | **none** | new suite (TransactionCase)                             | `_parse_arca_qr_url` float normalization (`cuit: 30717930076.0` → int); doc-code → `move_type` mapping (3/8/13 → in_invoice/in_refund); `_prepare_invoice_line_commands` account fallback chain; decoder `new=True` vs `new=False` (empty-field preservation, gotcha #2 of the module AGENTS.md); `ocr.arca.scan` states + manager-only access; synthetic ARCA QR-url fixtures (no real PDFs needed); keep `TESTING_19.md` as the E2E manual complement |
 | `l10n_ar_inflation_adjustment` | **none** | new suite (TransactionCase)                             | wizard run over fixture index (IPC/ICL) periods; adjustment move balancing; **idempotency/second-run**; multi-period + boundary dates; security test on the wizard                                                                                                                                                                                                                                                                                      |
-| `union_affiliation`            | 3 files  | extend                                                  | period boundary edge cases; wizard flows; migration smoke via `make test-install`; controllers → HttpCase (auth)                                                                                                                                                                                                                                                                                                                                        |
+| `union_affiliation`            | 3 files  | extend                                                  | period boundary edge cases; wizard flows; migration smoke via `make test-install DB=<db>`; controllers → HttpCase (auth)                                                                                                                                                                                                                                                                                                                                |
 | `union_contribution`           | 2 files  | extend                                                  | contribution computation incl. **rounding**; period aggregation; security matrix extension                                                                                                                                                                                                                                                                                                                                                              |
 | `union_benefit_request`        | 2 files  | extend                                                  | approval state machine; wizard validation errors; HttpCase for controller auth                                                                                                                                                                                                                                                                                                                                                                          |
 | `union_school_position`        | 4 files  | extend                                                  | registration-date rules; affiliate extension (existing) keep green                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -322,8 +322,9 @@ PR/commit that proves the fix (fail-before/pass-after).
       `python ~/.agents/skills/odoo-oca-developer/scripts/validate_module.py <module_path>`
 - [ ] Security sweep done; **0 open CRITICAL/HIGH**; MEDIUM/LOW triaged in §8.
 - [ ] Review recorded in §8 with **Guidelines read:** line per module.
-- [ ] Target test suite implemented; `make test MODULE=<m>` green on the test
-      DB; `make test-install MODULE=<m>` green for fresh-install paths.
+- [ ] Target test suite implemented; `make test DB=<db> MODULE=<m>` green on
+      the test DB; `make test-install DB=<db> MODULE=<m>` green for
+      fresh-install paths.
 - [ ] `bash copy_addons.sh` + module upgrade + manual smoke on the test DB if
       XML/data/security/manifest changed.
 - [ ] Translations: English msgids, `es_AR.po` present and `oca-checks-po`
@@ -345,10 +346,10 @@ make lint-odoo-ar              # supermodule wrapper (only odoo-argentina today)
 make lint                      # supermodule infra files
 
 # tests
-make test MODULE=<m>                        # -u + --test-enable (filtered)
-make test MODULE=<m> TEST_TAGS=/<m>         # narrowed by module tag
-make test-install MODULE=<m>                # fresh install + tests
-make test-raw MODULE=<m>                    # unfiltered output
+make test DB=<db> MODULE=<m>                        # -u + --test-enable (filtered)
+make test DB=<db> MODULE=<m> TEST_TAGS=/<m>         # narrowed by module tag
+make test-install DB=<db> MODULE=<m>                # fresh install + tests
+make test-raw DB=<db> MODULE=<m>                    # full output, same guards
 
 # upgrade (XML/data/security/manifest changes)
 make upgrade DB=<db> MODULE=<m>
